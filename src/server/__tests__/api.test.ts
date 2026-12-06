@@ -1727,5 +1727,186 @@ describe('Hono API & RBAC & Export 結合テスト', () => {
     expect(confirmBody.user.enrollmentYear).toBe(2023);
     expect(confirmBody.user.name).toBe('逆順 花子');
   });
+
+  it('BAND_ENTRY_ONLYイベントの作成・種別変更不可・採点APIガード・バンド一覧Excel出力が正しく動作する', async () => {
+    const adminCookie = await loginAs('u-admin');
+    const voterCookie = await loginAs('u-voter1');
+
+    // 1) BAND_ENTRY_ONLY イベントを作成
+    const createRes = await app.request('/api/admin/auditions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+      },
+      body: JSON.stringify({
+        title: '六甲祭ライブ',
+        eventType: 'BAND_ENTRY_ONLY',
+        eventDate: '2026-11-10',
+        entryDeadline: '2026-12-31T23:59',
+        scoringDeadline: '2026-12-31T23:59',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const createdBody = (await createRes.json()) as {
+      audition: { id: string; eventType: string; scoringDeadline: string | null };
+    };
+    const eventId = createdBody.audition.id;
+    expect(createdBody.audition.eventType).toBe('BAND_ENTRY_ONLY');
+    expect(createdBody.audition.scoringDeadline).toBeNull();
+
+    // 2) PATCH で eventType を変更しようとしても変更されない
+    const patchRes = await app.request(`/api/admin/auditions/${eventId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+      },
+      body: JSON.stringify({
+        title: '六甲祭ライブ改',
+        eventType: 'AUDITION',
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchedBody = (await patchRes.json()) as {
+      audition: { title: string; eventType: string };
+    };
+    expect(patchedBody.audition.title).toBe('六甲祭ライブ改');
+    expect(patchedBody.audition.eventType).toBe('BAND_ENTRY_ONLY');
+
+    // 3) ACTIVE へのステータス変更は 400、DRAFT -> ENTRY_CLOSED -> CLOSED は成功
+    const activeRes = await app.request(`/api/admin/auditions/${eventId}/status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+      },
+      body: JSON.stringify({
+        status: 'ACTIVE',
+        scoringDeadline: '2026-12-31T23:59',
+      }),
+    });
+    expect(activeRes.status).toBe(400);
+
+    const closedEntryRes = await app.request(
+      `/api/admin/auditions/${eventId}/status`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+        },
+        body: JSON.stringify({ status: 'ENTRY_CLOSED' }),
+      },
+    );
+    expect(closedEntryRes.status).toBe(200);
+
+    const closedRes = await app.request(`/api/admin/auditions/${eventId}/status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+      },
+      body: JSON.stringify({ status: 'CLOSED' }),
+    });
+    expect(closedRes.status).toBe(200);
+
+    // 戻して一般部員でバンド登録できるようにする
+    const draftRes = await app.request(`/api/admin/auditions/${eventId}/status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+      },
+      body: JSON.stringify({ status: 'DRAFT' }),
+    });
+    expect(draftRes.status).toBe(200);
+
+    // 4) 採点・集計・投票者APIは 400 で拒否される
+    expect(
+      (
+        await app.request(`/api/auditions/${eventId}/scoring`, {
+          headers: { Cookie: voterCookie },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(`/api/auditions/${eventId}/results`, {
+          headers: { Cookie: voterCookie },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(`/api/auditions/${eventId}/export`, {
+          headers: { Cookie: voterCookie },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(`/api/admin/auditions/${eventId}/voters`, {
+          headers: { Cookie: adminCookie },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(`/api/admin/auditions/${eventId}/results`, {
+          headers: { Cookie: adminCookie },
+        })
+      ).status,
+    ).toBe(400);
+
+    // 5) バンド登録してバンド一覧 Excel 出力が横並び形式になっていることを検証
+    const band1Res = await app.request(`/api/auditions/${eventId}/bands`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: voterCookie,
+      },
+      body: JSON.stringify({
+        name: 'Opening Session',
+        memberUserIds: ['u-voter1', 'u-comment'],
+      }),
+    });
+    expect(band1Res.status).toBe(201);
+
+    const band2Res = await app.request(`/api/auditions/${eventId}/bands`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: voterCookie,
+      },
+      body: JSON.stringify({
+        name: 'Encore Unit',
+        memberUserIds: ['u-voter2'],
+      }),
+    });
+    expect(band2Res.status).toBe(201);
+
+    const exportRes = await app.request(
+      `/api/auditions/${eventId}/bands/export?format=xlsx`,
+      { headers: { Cookie: voterCookie } },
+    );
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get('content-type')).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+
+    const wb = XLSX.read(await exportRes.arrayBuffer(), { type: 'array' });
+    expect(wb.SheetNames).toContain('バンド一覧');
+    const sheet = wb.Sheets['バンド一覧'];
+    const aoa = XLSX.utils.sheet_to_json<(string | number)[]>(sheet, {
+      header: 1,
+    });
+    expect(aoa[0]?.[0]).toBe('六甲祭ライブ改 (2026-11-10) 出演バンド一覧');
+    expect(aoa[2]).toEqual(['出演順', 'バンド名', 'メンバー1', 'メンバー2']);
+    expect(aoa[3]?.slice(0, 2)).toEqual([1, 'Opening Session']);
+    expect(aoa[3]?.length).toBe(4);
+    expect(aoa[4]?.slice(0, 2)).toEqual([2, 'Encore Unit']);
+    expect(aoa[4]?.length).toBe(3);
+  });
 });
 

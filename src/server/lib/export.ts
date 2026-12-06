@@ -864,3 +864,74 @@ export function generateBandCommentsExport(
   };
 }
 
+export interface BandListExportItem {
+  name: string;
+  performanceOrder: number;
+  members: Array<{ name: string }>;
+}
+
+/**
+ * 出演バンド一覧（バンド名列の右側にメンバー名を1セルずつ横並び）を生成
+ */
+export function generateBandListExport(
+  auditionTitle: string,
+  eventDate: string,
+  bands: BandListExportItem[],
+  format: 'xlsx' | 'csv' = 'xlsx',
+): { data: Uint8Array; contentType: string; filename: string } {
+  const safeTitle = auditionTitle.replace(/[\\/:*?"<>|]/g, '_');
+  const sortedBands = [...bands].sort(
+    (a, b) => a.performanceOrder - b.performanceOrder,
+  );
+  const maxMembers = Math.max(
+    1,
+    ...sortedBands.map((b) => b.members.length),
+  );
+
+  const headerRow: (string | number)[] = [
+    '出演順',
+    'バンド名',
+    ...Array.from({ length: maxMembers }, (_, i) => `メンバー${i + 1}`),
+  ];
+
+  const dataRows: (string | number)[][] = sortedBands.map((band) => [
+    band.performanceOrder,
+    band.name,
+    ...band.members.map((m) => m.name),
+  ]);
+
+  const rows: (string | number)[][] = [
+    [`${auditionTitle} (${eventDate}) 出演バンド一覧`],
+    [],
+    headerRow,
+    ...(dataRows.length > 0
+      ? dataRows
+      : [['-', '（登録されているバンドはありません）']]),
+  ];
+
+  if (format === 'csv') {
+    return {
+      data: aoaToUtf8BomCsv(rows),
+      contentType: 'text/csv; charset=utf-8',
+      filename: `${safeTitle}_バンド一覧.csv`,
+    };
+  }
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 10 },
+    { wch: 28 },
+    ...Array.from({ length: maxMembers }, () => ({ wch: 18 })),
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'バンド一覧');
+
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  return {
+    data: new Uint8Array(out),
+    contentType:
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    filename: `${safeTitle}_バンド一覧.xlsx`,
+  };
+}
+

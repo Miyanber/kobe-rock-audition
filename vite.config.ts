@@ -322,19 +322,53 @@ function honoDevApiPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), manualDocsPlugin(), honoDevApiPlugin()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
+function resolveServerHost(
+  rawHost: string | undefined,
+): string | boolean | undefined {
+  const value = rawHost?.trim();
+  if (!value || value === 'false') return undefined;
+  if (value === 'true') return true;
+  return value;
+}
+
+function resolveAllowedHosts(
+  rawAllowedHosts: string | undefined,
+): true | string[] | undefined {
+  const value = rawAllowedHosts?.trim();
+  if (!value || value === 'false') return undefined;
+  if (value === 'true' || value === '*') return true;
+  const hosts = value
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
+  return hosts.length > 0 ? hosts : undefined;
+}
+
+export default defineConfig(() => {
+  const devVars = loadDevVars(path.resolve(__dirname, '.dev.vars'));
+  const serverHost = resolveServerHost(
+    process.env.VITE_HOST ?? devVars.VITE_HOST,
+  );
+  const allowedHosts = resolveAllowedHosts(
+    process.env.VITE_ALLOWED_HOSTS ?? devVars.VITE_ALLOWED_HOSTS,
+  );
+
+  return {
+    plugins: [react(), tailwindcss(), manualDocsPlugin(), honoDevApiPlugin()],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+      },
     },
-  },
-  build: {
-    outDir: 'dist/client',
-    emptyOutDir: true,
-  },
-  server: {
-    port: 5173,
-  },
+    build: {
+      outDir: 'dist/client',
+      emptyOutDir: true,
+    },
+    server: {
+      port: 5173,
+      ...(serverHost !== undefined ? { host: serverHost } : {}),
+      ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+    },
+  };
 });
 

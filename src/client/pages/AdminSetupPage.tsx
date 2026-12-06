@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowUpDown,
   ChevronDown,
+  Download,
   Eraser,
   FilePlus2,
   Play,
@@ -25,10 +26,15 @@ import type {
   BandWithMembersDto,
   SelectableUserDto,
 } from '../types.ts';
-import type { AuditionStatus, PermissionType } from '../../shared/schema/index.ts';
+import type {
+  AuditionStatus,
+  EventType,
+  PermissionType,
+} from '../../shared/schema/index.ts';
 import {
-  AUDITION_STATUS_LIST,
   getAuditionStatusLabel,
+  getAuditionStatusList,
+  isBandEntryOnlyEvent,
 } from '../../shared/audition-status.ts';
 import { isDeadlineExpired } from '../../shared/deadline.ts';
 import { calculateGrade, isActiveClubGrade } from '../../shared/grade.ts';
@@ -73,10 +79,10 @@ const PERFORMER_FILTER_OPTIONS: Array<{
   value: PerformerFilter;
   label: string;
 }> = [
-  { value: 'ALL', label: 'すべて' },
-  { value: 'PERFORMERS_ONLY', label: '出演者のみ' },
-  { value: 'NON_PERFORMERS_ONLY', label: '非出演者のみ' },
-];
+    { value: 'ALL', label: 'すべて' },
+    { value: 'PERFORMERS_ONLY', label: '出演者のみ' },
+    { value: 'NON_PERFORMERS_ONLY', label: '非出演者のみ' },
+  ];
 
 const SAMPLE_BANDS_CSV = `1,Opening Session,六甲 健太 / 三宮 翔
 2,Harbor Blues,灘 花子`;
@@ -125,9 +131,8 @@ function MobileSectionToggle({
         )}
       </span>
       <ChevronDown
-        className={`h-4 w-4 text-zinc-500 shrink-0 transition-transform ${
-          isOpen ? 'rotate-180' : ''
-        }`}
+        className={`h-4 w-4 text-zinc-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''
+          }`}
       />
     </button>
   );
@@ -148,6 +153,7 @@ export function AdminSetupPage({
 }: AdminSetupPageProps) {
   // 新規オーディション作成モーダル
   const [newTitle, setNewTitle] = useState('');
+  const [newEventType, setNewEventType] = useState<EventType>('AUDITION');
   const [newEventDate, setNewEventDate] = useState(getTodayDateString);
   const [newEntryDeadline, setNewEntryDeadline] = useState(
     () => `${getTodayDateString()}T23:59`,
@@ -170,6 +176,7 @@ export function AdminSetupPage({
     if (showCreateModal) {
       const today = getTodayDateString();
       setNewTitle('');
+      setNewEventType('AUDITION');
       setNewEventDate(today);
       setNewEntryDeadline(`${today}T23:59`);
       setNewScoringDeadline('');
@@ -466,9 +473,12 @@ export function AdminSetupPage({
         method: 'POST',
         body: JSON.stringify({
           title: newTitle.trim(),
+          eventType: newEventType,
           eventDate: newEventDate,
           entryDeadline: newEntryDeadline.trim(),
-          scoringDeadline: newScoringDeadline.trim() || null,
+          scoringDeadline: isBandEntryOnlyEvent(newEventType)
+            ? null
+            : newScoringDeadline.trim() || null,
         }),
       });
       onCloseCreateModal();
@@ -477,7 +487,7 @@ export function AdminSetupPage({
       await onAuditionsChanged();
       onSelectAudition(res.audition.id);
       showToast(
-        `新規イベント「${res.audition.title}」を「${getAuditionStatusLabel(res.audition.status)}」で作成しました`,
+        `新規イベント「${res.audition.title}」を「${getAuditionStatusLabel(res.audition.status, res.audition.eventType)}」で作成しました`,
       );
     } finally {
       setCreating(false);
@@ -499,7 +509,9 @@ export function AdminSetupPage({
       body: JSON.stringify({ status }),
     });
     await onAuditionsChanged();
-    showToast(`進行ステータスを「${getAuditionStatusLabel(status)}」に切り替えました`);
+    showToast(
+      `進行ステータスを「${getAuditionStatusLabel(status, selectedAudition.eventType)}」に切り替えました`,
+    );
   };
 
   const handleConfirmActivate = async (e: React.FormEvent) => {
@@ -757,6 +769,8 @@ export function AdminSetupPage({
     }
   };
 
+  const isBandEntryOnly = isBandEntryOnlyEvent(selectedAudition?.eventType);
+
   const tocItems: Array<{
     id: SetupSectionId;
     step: number;
@@ -764,24 +778,38 @@ export function AdminSetupPage({
     icon: typeof Play;
     badge?: string;
   }> = [
-    { id: 'setup-status', step: 1, label: '進行ステータス', icon: Play },
-    {
-      id: 'setup-voters',
-      step: 2,
-      label: '採点・コメント義務設定',
-      icon: UserCheck,
-      badge: `${currentVoters.length}名`,
-    },
-    {
-      id: 'setup-band-order',
-      step: 3,
-      label: 'バンド出演順の設定',
-      icon: ArrowUpDown,
-      badge: `${auditionBands.length}組`,
-    },
-    { id: 'setup-bands', step: 4, label: 'バンド一括登録', icon: Upload },
-    { id: 'setup-advanced', step: 5, label: '詳細設定・削除', icon: Sliders },
-  ];
+      { id: 'setup-status', step: 1, label: '進行ステータス', icon: Play },
+      ...(!isBandEntryOnly
+        ? [
+          {
+            id: 'setup-voters' as const,
+            step: 2,
+            label: '採点・コメント義務設定',
+            icon: UserCheck,
+            badge: `${currentVoters.length}名`,
+          },
+        ]
+        : []),
+      {
+        id: 'setup-band-order',
+        step: isBandEntryOnly ? 2 : 3,
+        label: 'バンド出演順の設定',
+        icon: ArrowUpDown,
+        badge: `${auditionBands.length}組`,
+      },
+      {
+        id: 'setup-bands',
+        step: isBandEntryOnly ? 3 : 4,
+        label: 'バンド一括登録',
+        icon: Upload,
+      },
+      {
+        id: 'setup-advanced',
+        step: isBandEntryOnly ? 4 : 5,
+        label: '詳細設定・削除',
+        icon: Sliders,
+      },
+    ];
 
   return (
     <div className="space-y-6">
@@ -841,11 +869,10 @@ export function AdminSetupPage({
                         type="button"
                         aria-current={isActive ? 'location' : undefined}
                         onClick={() => scrollToSection(item.id)}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm text-xs font-bold text-left transition cursor-pointer ${
-                          isActive
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm text-xs font-bold text-left transition cursor-pointer ${isActive
                             ? 'bg-slate-700 text-white'
                             : 'text-zinc-700 hover:bg-zinc-100'
-                        }`}
+                          }`}
                       >
                         <span className="inline-flex items-center gap-2 min-w-0">
                           <Icon className="h-4 w-4 shrink-0" />
@@ -855,11 +882,10 @@ export function AdminSetupPage({
                         </span>
                         {item.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded-sm text-[10px] font-semibold shrink-0 ${
-                              isActive
+                            className={`px-1.5 py-0.5 rounded-sm text-[10px] font-semibold shrink-0 ${isActive
                                 ? 'bg-slate-600 text-slate-100'
                                 : 'bg-zinc-200 text-zinc-600'
-                            }`}
+                              }`}
                           >
                             {item.badge}
                           </span>
@@ -882,7 +908,10 @@ export function AdminSetupPage({
                   title="進行ステータス"
                   icon={Play}
                   iconClassName="text-emerald-600"
-                  badge={getAuditionStatusLabel(selectedAudition.status)}
+                  badge={getAuditionStatusLabel(
+                    selectedAudition.status,
+                    selectedAudition.eventType,
+                  )}
                   isOpen={openSections['setup-status']}
                   onToggle={() => toggleSection('setup-status')}
                 />
@@ -891,88 +920,93 @@ export function AdminSetupPage({
                   進行ステータス切替：{selectedAudition.title}
                 </h2>
                 <div
-                  className={`${
-                    openSections['setup-status'] ? 'block' : 'hidden'
-                  } lg:block space-y-3 pt-1 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
+                  className={`${openSections['setup-status'] ? 'block' : 'hidden'
+                    } lg:block space-y-3 pt-1 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
                 >
-                <p className="text-xs text-zinc-500">
-                  ① バンド募集中 → ② 募集締切・調整中 → ③ 採点受付中 → ④ 採点終了・集計 の順に進めてください
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {AUDITION_STATUS_LIST.map((meta) => {
-                    const isSelected = selectedAudition.status === meta.status;
-                    const isDraftLockedByDeadline =
-                      isSelected &&
-                      meta.status === 'DRAFT' &&
-                      isDeadlineExpired(selectedAudition.entryDeadline);
-                    const isActiveRestrictedByDeadline =
-                      isSelected &&
-                      meta.status === 'ACTIVE' &&
-                      isDeadlineExpired(selectedAudition.scoringDeadline);
-                    return (
-                      <button
-                        key={meta.status}
-                        type="button"
-                        onClick={() => handleChangeStatus(meta.status)}
-                        className={`p-3 rounded-sm text-left border transition cursor-pointer flex flex-col gap-1 ${
-                          isSelected
-                            ? 'bg-slate-700 text-white border-slate-900'
-                            : 'bg-zinc-100 hover:bg-zinc-200/70 text-zinc-800 border-zinc-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                          <span className="text-sm font-bold">
-                            {meta.step}. {meta.label}
-                          </span>
-                          {isDraftLockedByDeadline && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-rose-500/20 text-rose-200 border border-rose-300/40">
-                              締切超過・自動ロック中
-                            </span>
-                          )}
-                          {isActiveRestrictedByDeadline && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-200 border border-amber-300/40">
-                              締切超過・未入力のみ可
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`text-[11px] leading-snug ${
-                            isSelected ? 'text-slate-200' : 'text-zinc-500'
-                          }`}
+                  <p className="text-xs text-zinc-500">
+                    {isBandEntryOnly
+                      ? '① バンド募集中 → ② 募集締切・調整中 → ③ 募集終了・確定 の順に進めてください'
+                      : '① バンド募集中 → ② 募集締切・調整中 → ③ 採点受付中 → ④ 採点終了・集計 の順に進めてください'}
+                  </p>
+                  <div
+                    className={`grid grid-cols-1 sm:grid-cols-2 ${isBandEntryOnly ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+                      } gap-2.5`}
+                  >
+                    {getAuditionStatusList(selectedAudition.eventType).map((meta) => {
+                      const isSelected = selectedAudition.status === meta.status;
+                      const isDraftLockedByDeadline =
+                        isSelected &&
+                        meta.status === 'DRAFT' &&
+                        isDeadlineExpired(selectedAudition.entryDeadline);
+                      const isActiveRestrictedByDeadline =
+                        isSelected &&
+                        meta.status === 'ACTIVE' &&
+                        isDeadlineExpired(selectedAudition.scoringDeadline);
+                      return (
+                        <button
+                          key={meta.status}
+                          type="button"
+                          onClick={() => handleChangeStatus(meta.status)}
+                          className={`p-3 rounded-sm text-left border transition cursor-pointer flex flex-col gap-1 ${isSelected
+                              ? 'bg-slate-700 text-white border-slate-900'
+                              : 'bg-zinc-100 hover:bg-zinc-200/70 text-zinc-800 border-zinc-300'
+                            }`}
                         >
-                          {meta.shortDescription}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                            <span className="text-sm font-bold">
+                              {meta.step}. {meta.label}
+                            </span>
+                            {isDraftLockedByDeadline && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-rose-500/20 text-rose-200 border border-rose-300/40">
+                                締切超過・自動ロック中
+                              </span>
+                            )}
+                            {isActiveRestrictedByDeadline && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-200 border border-amber-300/40">
+                                締切超過・未入力のみ可
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`text-[11px] leading-snug ${isSelected ? 'text-slate-200' : 'text-zinc-500'
+                              }`}
+                          >
+                            {meta.shortDescription}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                {selectedAudition.status === 'DRAFT' &&
-                  isDeadlineExpired(selectedAudition.entryDeadline) && (
-                    <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-sm px-3.5 py-2.5 text-xs flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                      <p className="leading-relaxed">
-                        <strong>募集締切を過ぎているため、一般部員のバンド登録・編集は自動ロック中です</strong>
-                        （実態は「2. 募集締切・調整中」と同じ状態です）。登録を再開したい場合は、下のバンド募集締切を未来の日時に変更してください。
-                      </p>
-                    </div>
-                  )}
+                  {selectedAudition.status === 'DRAFT' &&
+                    isDeadlineExpired(selectedAudition.entryDeadline) && (
+                      <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-sm px-3.5 py-2.5 text-xs flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          <strong>募集締切を過ぎているため、一般部員のバンド登録・編集は自動ロック中です</strong>
+                          （実態は「2. 募集締切・調整中」と同じ状態です）。登録を再開したい場合は、下のバンド募集締切を未来の日時に変更してください。
+                        </p>
+                      </div>
+                    )}
 
-                {selectedAudition.status === 'ACTIVE' &&
-                  isDeadlineExpired(selectedAudition.scoringDeadline) && (
-                    <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-sm px-3.5 py-2.5 text-xs flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                      <p className="leading-relaxed">
-                        <strong>採点締切を過ぎているため、入力・提出済みの項目は編集ロック中です</strong>
-                        （未入力のバンド・全体講評のみ入力できます）。完全に採点を締め切る場合は「4. 採点終了・集計」へ切り替えてください。
-                      </p>
-                    </div>
-                  )}
+                  {selectedAudition.status === 'ACTIVE' &&
+                    isDeadlineExpired(selectedAudition.scoringDeadline) && (
+                      <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-sm px-3.5 py-2.5 text-xs flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          <strong>採点締切を過ぎているため、入力・提出済みの項目は編集ロック中です</strong>
+                          （未入力のバンド・全体講評のみ入力できます）。完全に採点を締め切る場合は「4. 採点終了・集計」へ切り替えてください。
+                        </p>
+                      </div>
+                    )}
 
                   {/* 締切設定（バンド募集締切・採点締切） */}
                   <form
                     onSubmit={handleSaveDeadlines}
-                    className="pt-3 border-t border-zinc-200 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
+                    className={`pt-3 border-t border-zinc-200 grid grid-cols-1 ${isBandEntryOnly
+                        ? 'sm:grid-cols-[1fr_auto]'
+                        : 'sm:grid-cols-[1fr_1fr_auto]'
+                      } gap-3 items-end`}
                   >
                     <div className="space-y-1">
                       <label
@@ -998,26 +1032,28 @@ export function AdminSetupPage({
                       />
                     </div>
 
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="setup-scoring-deadline"
-                        className="flex items-center justify-between text-xs font-bold text-zinc-700"
-                      >
-                        <span>採点締切</span>
-                        {isDeadlineExpired(selectedAudition.scoringDeadline) && (
-                          <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-sm">
-                            締切超過（未入力のみ可）
-                          </span>
-                        )}
-                      </label>
-                      <input
-                        id="setup-scoring-deadline"
-                        type="datetime-local"
-                        value={scoringDeadlineDraft}
-                        onChange={(e) => setScoringDeadlineDraft(e.target.value)}
-                        className="w-full rounded-sm border border-zinc-300 bg-white px-2.5 py-1.5 text-xs focus:border-slate-700 focus:outline-none"
-                      />
-                    </div>
+                    {!isBandEntryOnly && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="setup-scoring-deadline"
+                          className="flex items-center justify-between text-xs font-bold text-zinc-700"
+                        >
+                          <span>採点締切</span>
+                          {isDeadlineExpired(selectedAudition.scoringDeadline) && (
+                            <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-sm">
+                              締切超過（未入力のみ可）
+                            </span>
+                          )}
+                        </label>
+                        <input
+                          id="setup-scoring-deadline"
+                          type="datetime-local"
+                          value={scoringDeadlineDraft}
+                          onChange={(e) => setScoringDeadlineDraft(e.target.value)}
+                          className="w-full rounded-sm border border-zinc-300 bg-white px-2.5 py-1.5 text-xs focus:border-slate-700 focus:outline-none"
+                        />
+                      </div>
+                    )}
 
                     <button
                       type="submit"
@@ -1032,416 +1068,410 @@ export function AdminSetupPage({
               </section>
 
               {/* 2. 採点・コメント義務設定 */}
-              <section
-                id="setup-voters"
-                className="scroll-mt-28 bg-zinc-50 border border-zinc-300 rounded-sm p-4 sm:p-5 space-y-4"
-              >
-                <MobileSectionToggle
-                  step={2}
-                  title="採点・コメント義務設定"
-                  icon={UserCheck}
-                  badge={`${currentVoters.length}名`}
-                  isOpen={openSections['setup-voters']}
-                  onToggle={() => toggleSection('setup-voters')}
-                />
-                <div className="hidden lg:flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="text-base font-bold text-zinc-800 flex items-center gap-2">
-                    <UserCheck className="h-5 w-5 text-slate-700" />
-                    採点・コメント義務設定
-                  </h2>
-                  <span className="text-xs text-zinc-500">
-                    ※4月基準で1〜3回生のみ表示
-                  </span>
-                </div>
-                <div
-                  className={`${
-                    openSections['setup-voters'] ? 'block' : 'hidden'
-                  } lg:block space-y-4 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
+              {!isBandEntryOnly && (
+                <section
+                  id="setup-voters"
+                  className="scroll-mt-28 bg-zinc-50 border border-zinc-300 rounded-sm p-4 sm:p-5 space-y-4"
                 >
-                  <p className="text-[11px] text-zinc-500 lg:hidden">
-                    ※4月基準で1〜3回生のみ表示
-                  </p>
-
-                {/* 設定状況サマリー（クリックで下の表を絞り込み） */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-zinc-600 mr-1">
-                    現在の設定状況:
-                  </span>
-                  {(
-                    [
-                      {
-                        value: 'ALL',
-                        label: `すべて (${voterSummary.total}名)`,
-                        activeClass: 'bg-slate-700 text-white border-slate-700',
-                        idleClass:
-                          'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-100',
-                      },
-                      {
-                        value: 'SCORE_AND_COMMENT',
-                        label: `採点＋コメント (${voterSummary.scoreAndComment}名)`,
-                        activeClass:
-                          'bg-emerald-700 text-white border-emerald-700',
-                        idleClass:
-                          'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
-                      },
-                      {
-                        value: 'COMMENT_ONLY',
-                        label: `コメントのみ (${voterSummary.commentOnly}名)`,
-                        activeClass: 'bg-amber-600 text-white border-amber-600',
-                        idleClass:
-                          'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100',
-                      },
-                      {
-                        value: 'UNSET',
-                        label: `不参加 (${voterSummary.unset}名)`,
-                        activeClass: 'bg-zinc-700 text-white border-zinc-700',
-                        idleClass:
-                          voterSummary.unset > 0
-                            ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-                            : 'bg-zinc-100 text-zinc-600 border-zinc-300 hover:bg-zinc-200',
-                      },
-                    ] as const
-                  ).map((item) => {
-                    const active = permissionFilter === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setPermissionFilter(item.value)}
-                        className={`px-2.5 py-1 rounded-sm text-xs font-bold border transition cursor-pointer ${
-                          active ? item.activeClass : item.idleClass
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* 絞り込み条件バー（下の表にリアルタイム反映） */}
-                <div className="bg-zinc-100 border border-zinc-300 rounded-sm p-4 space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-bold text-zinc-700">
-                      絞り込み条件
+                  <MobileSectionToggle
+                    step={2}
+                    title="採点・コメント義務設定"
+                    icon={UserCheck}
+                    badge={`${currentVoters.length}名`}
+                    isOpen={openSections['setup-voters']}
+                    onToggle={() => toggleSection('setup-voters')}
+                  />
+                  <div className="hidden lg:flex items-center justify-between flex-wrap gap-2">
+                    <h2 className="text-base font-bold text-zinc-800 flex items-center gap-2">
+                      <UserCheck className="h-5 w-5 text-slate-700" />
+                      採点・コメント義務設定
+                    </h2>
+                    <span className="text-xs text-zinc-500">
+                      ※4月基準で1〜3回生のみ表示
                     </span>
-                    {hasActiveVoterFilter && (
-                      <button
-                        type="button"
-                        onClick={resetVoterFilters}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:text-slate-900 hover:underline cursor-pointer"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        絞り込みをリセット
-                      </button>
-                    )}
                   </div>
+                  <div
+                    className={`${openSections['setup-voters'] ? 'block' : 'hidden'
+                      } lg:block space-y-4 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
+                  >
+                    <p className="text-[11px] text-zinc-500 lg:hidden">
+                      ※4月基準で1〜3回生のみ表示
+                    </p>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <div className="text-xs font-bold text-zinc-700 mb-1.5">
-                        回生
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          aria-pressed={selectedGrades.length === 0}
-                          onClick={() => setSelectedGrades([])}
-                          className={`px-2.5 py-1 rounded-sm text-xs font-semibold border transition cursor-pointer ${
-                            selectedGrades.length === 0
-                              ? 'bg-slate-700 text-white border-slate-700'
-                              : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
-                          }`}
-                        >
-                          全回生
-                        </button>
-                        {availableGrades.map((grade) => {
-                          const active = selectedGrades.includes(grade);
-                          return (
-                            <button
-                              key={grade}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() =>
-                                setSelectedGrades((prev) =>
-                                  prev.includes(grade)
-                                    ? prev.filter((g) => g !== grade)
-                                    : [...prev, grade],
-                                )
-                              }
-                              className={`px-2.5 py-1 rounded-sm text-xs font-semibold border transition cursor-pointer ${
-                                active
-                                  ? 'bg-slate-700 text-white border-slate-700'
-                                  : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                    {/* 設定状況サマリー（クリックで下の表を絞り込み） */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-600 mr-1">
+                        現在の設定状況:
+                      </span>
+                      {(
+                        [
+                          {
+                            value: 'ALL',
+                            label: `すべて (${voterSummary.total}名)`,
+                            activeClass: 'bg-slate-700 text-white border-slate-700',
+                            idleClass:
+                              'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-100',
+                          },
+                          {
+                            value: 'SCORE_AND_COMMENT',
+                            label: `採点＋コメント (${voterSummary.scoreAndComment}名)`,
+                            activeClass:
+                              'bg-emerald-700 text-white border-emerald-700',
+                            idleClass:
+                              'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
+                          },
+                          {
+                            value: 'COMMENT_ONLY',
+                            label: `コメントのみ (${voterSummary.commentOnly}名)`,
+                            activeClass: 'bg-amber-600 text-white border-amber-600',
+                            idleClass:
+                              'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100',
+                          },
+                          {
+                            value: 'UNSET',
+                            label: `不参加 (${voterSummary.unset}名)`,
+                            activeClass: 'bg-zinc-700 text-white border-zinc-700',
+                            idleClass:
+                              voterSummary.unset > 0
+                                ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                                : 'bg-zinc-100 text-zinc-600 border-zinc-300 hover:bg-zinc-200',
+                          },
+                        ] as const
+                      ).map((item) => {
+                        const active = permissionFilter === item.value;
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setPermissionFilter(item.value)}
+                            className={`px-2.5 py-1 rounded-sm text-xs font-bold border transition cursor-pointer ${active ? item.activeClass : item.idleClass
                               }`}
-                            >
-                              {grade}回生
-                            </button>
-                          );
-                        })}
-                        {availableGrades.length === 0 && (
-                          <span className="text-xs text-zinc-400">
-                            対象の現役部員がいません
-                          </span>
-                        )}
-                      </div>
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
                     </div>
 
-                    <div>
-                      <div className="text-xs font-bold text-zinc-700 mb-1.5">
-                        出演状況
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {PERFORMER_FILTER_OPTIONS.map((opt) => {
-                          const active = performerFilter === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => setPerformerFilter(opt.value)}
-                              className={`px-2.5 py-1 rounded-sm text-xs font-semibold border transition cursor-pointer ${
-                                active
-                                  ? 'bg-slate-700 text-white border-slate-700'
-                                  : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="voter-search-input"
-                        className="block text-xs font-bold text-zinc-700 mb-1.5"
-                      >
-                        氏名検索
-                      </label>
-                      <div className="relative">
-                        <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="voter-search-input"
-                          type="text"
-                          value={voterSearchQuery}
-                          onChange={(e) => setVoterSearchQuery(e.target.value)}
-                          placeholder="氏名で検索"
-                          className="w-full rounded-sm border border-zinc-300 bg-white pl-8 pr-8 py-1.5 text-xs focus:border-slate-700 focus:outline-none"
-                        />
-                        {voterSearchQuery && (
+                    {/* 絞り込み条件バー（下の表にリアルタイム反映） */}
+                    <div className="bg-zinc-100 border border-zinc-300 rounded-sm p-4 space-y-3">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="text-xs font-bold text-zinc-700">
+                          絞り込み条件
+                        </span>
+                        {hasActiveVoterFilter && (
                           <button
                             type="button"
-                            onClick={() => setVoterSearchQuery('')}
-                            aria-label="検索をクリア"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                            onClick={resetVoterFilters}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:text-slate-900 hover:underline cursor-pointer"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            絞り込みをリセット
                           </button>
                         )}
                       </div>
-                    </div>
-                  </div>
 
-                  {/* 一括操作バー */}
-                  <div className="border-t border-zinc-300 pt-3 flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-zinc-700">
-                        表示中の {filteredUsers.length}名
-                        {hasActiveVoterFilter &&
-                          ` / 全${visibleUsers.length}名`}
-                        をまとめて変更:
-                      </span>
-                      <select
-                        aria-label="一括設定する区分"
-                        value={bulkSetting}
-                        onChange={(e) =>
-                          setBulkSetting(
-                            e.target.value as PermissionType | 'REMOVE',
-                          )
-                        }
-                        className="rounded-sm border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800"
-                      >
-                        <option value="COMMENT_ONLY">コメントのみ</option>
-                        <option value="SCORE_AND_COMMENT">採点＋コメント</option>
-                        <option value="REMOVE">不参加</option>
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={filteredUsers.length === 0 || bulkProcessing}
-                      onClick={handleBulkVoters}
-                      className={`px-3.5 py-1.5 rounded-sm text-white text-xs font-bold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                        bulkSetting === 'REMOVE'
-                          ? 'bg-rose-600 hover:bg-rose-700'
-                          : 'bg-slate-700 hover:bg-slate-800'
-                      }`}
-                    >
-                      {bulkProcessing
-                        ? '反映中...'
-                        : `表示中の ${filteredUsers.length}名 に適用`}
-                    </button>
-                  </div>
-                </div>
-
-                {/* 個別確認・変更テーブル */}
-                <div className="overflow-x-auto border border-zinc-300 rounded-sm bg-white">
-                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                    <thead>
-                      <tr className="bg-zinc-100 border-b border-zinc-300 font-bold text-zinc-700">
-                        <th className="px-3 py-2.5">氏名</th>
-                        <th className="px-3 py-2.5">回生</th>
-                        <th className="px-3 py-2.5">出演・非出演</th>
-                        <th className="px-3 py-2.5">現在の設定</th>
-                        <th className="px-3 py-2.5 text-right">個別変更</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredUsers.map((u) => {
-                        const entry = voterMap.get(u.id);
-                        const currentSetting: PermissionType | 'REMOVE' =
-                          entry ? entry.permissionType : 'REMOVE';
-                        const isUpdating = Boolean(updatingUserIds[u.id]);
-                        const grade = calculateGrade(u.enrollmentYear);
-                        const performingBands = performerBandsMap.get(u.id) ?? [];
-                        const isPerformer = performingBands.length > 0;
-                        return (
-                          <tr key={u.id} className="hover:bg-zinc-50/70">
-                            <td className="px-3 py-2.5 font-medium text-zinc-800">
-                              {u.name}
-                            </td>
-                            <td className="px-3 py-2.5 text-zinc-600 whitespace-nowrap">
-                              {grade}回生
-                            </td>
-                            <td className="px-3 py-2.5">
-                              {isPerformer ? (
-                                <div className="space-y-0.5">
-                                  <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                                    出演
-                                    {performingBands.length > 1
-                                      ? ` (${performingBands.length}バンド)`
-                                      : ''}
-                                  </span>
-                                  <div
-                                    className="text-[11px] text-zinc-500 max-w-[180px] truncate"
-                                    title={performingBands.join(' / ')}
-                                  >
-                                    {performingBands.join(' / ')}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-semibold bg-zinc-100 text-zinc-600 border border-zinc-200">
-                                  非出演
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              {entry ? (
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded-sm text-xs font-semibold border ${
-                                    entry.permissionType === 'SCORE_AND_COMMENT'
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : 'bg-amber-50 text-amber-800 border-amber-200'
-                                  }`}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <div className="text-xs font-bold text-zinc-700 mb-1.5">
+                            回生
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              aria-pressed={selectedGrades.length === 0}
+                              onClick={() => setSelectedGrades([])}
+                              className={`px-2.5 py-1 rounded-sm text-xs font-semibold border transition cursor-pointer ${selectedGrades.length === 0
+                                  ? 'bg-slate-700 text-white border-slate-700'
+                                  : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                                }`}
+                            >
+                              全回生
+                            </button>
+                            {availableGrades.map((grade) => {
+                              const active = selectedGrades.includes(grade);
+                              return (
+                                <button
+                                  key={grade}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() =>
+                                    setSelectedGrades((prev) =>
+                                      prev.includes(grade)
+                                        ? prev.filter((g) => g !== grade)
+                                        : [...prev, grade],
+                                    )
+                                  }
+                                  className={`px-2.5 py-1 rounded-sm text-xs font-semibold border transition cursor-pointer ${active
+                                      ? 'bg-slate-700 text-white border-slate-700'
+                                      : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                                    }`}
                                 >
-                                  {PERMISSION_LABELS[entry.permissionType]}
-                                </span>
-                              ) : (
-                                <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-semibold bg-zinc-100 text-zinc-500 border border-zinc-200">
-                                  不参加
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                              <div
-                                role="group"
-                                aria-label={`${u.name}の採点・コメント義務設定`}
-                                className="inline-flex rounded-sm border border-zinc-300 overflow-hidden divide-x divide-zinc-300"
-                              >
-                                {(
-                                  [
-                                    {
-                                      value: 'SCORE_AND_COMMENT',
-                                      label: '採点＋コメント',
-                                      activeClass:
-                                        'bg-emerald-700 text-white font-bold',
-                                      idleClass:
-                                        'bg-white text-zinc-700 hover:bg-emerald-50 hover:text-emerald-800',
-                                    },
-                                    {
-                                      value: 'COMMENT_ONLY',
-                                      label: 'コメントのみ',
-                                      activeClass:
-                                        'bg-amber-600 text-white font-bold',
-                                      idleClass:
-                                        'bg-white text-zinc-700 hover:bg-amber-50 hover:text-amber-800',
-                                    },
-                                    {
-                                      value: 'REMOVE',
-                                      label: '不参加',
-                                      activeClass:
-                                        'bg-zinc-600 text-white font-bold',
-                                      idleClass:
-                                        'bg-white text-zinc-600 hover:bg-rose-50 hover:text-rose-700',
-                                    },
-                                  ] as const
-                                ).map((opt) => {
-                                  const isActive = currentSetting === opt.value;
-                                  return (
-                                    <button
-                                      key={opt.value}
-                                      type="button"
-                                      aria-pressed={isActive}
-                                      disabled={isActive || isUpdating || bulkProcessing}
-                                      onClick={() =>
-                                        handleSingleVoterAssign(u, opt.value)
-                                      }
-                                      className={`px-2.5 py-1 text-[11px] font-semibold transition ${
-                                        isActive
-                                          ? `${opt.activeClass} cursor-default`
-                                          : `${opt.idleClass} cursor-pointer`
-                                      } disabled:opacity-75`}
-                                    >
-                                      {opt.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {filteredUsers.length === 0 && (
-                        <tr>
-                          <td
-                            colSpan={5}
-                            className="px-3 py-8 text-center text-xs text-zinc-500 space-y-2"
+                                  {grade}回生
+                                </button>
+                              );
+                            })}
+                            {availableGrades.length === 0 && (
+                              <span className="text-xs text-zinc-400">
+                                対象の現役部員がいません
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-xs font-bold text-zinc-700 mb-1.5">
+                            出演状況
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {PERFORMER_FILTER_OPTIONS.map((opt) => {
+                              const active = performerFilter === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => setPerformerFilter(opt.value)}
+                                  className={`px-2.5 py-1 rounded-sm text-xs font-semibold border transition cursor-pointer ${active
+                                      ? 'bg-slate-700 text-white border-slate-700'
+                                      : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                                    }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="voter-search-input"
+                            className="block text-xs font-bold text-zinc-700 mb-1.5"
                           >
-                            <div>
-                              {visibleUsers.length === 0
-                                ? '表示対象の部員（1〜3回生）がいません'
-                                : '条件に一致する部員がいません'}
-                            </div>
-                            {visibleUsers.length > 0 && hasActiveVoterFilter && (
+                            氏名検索
+                          </label>
+                          <div className="relative">
+                            <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="voter-search-input"
+                              type="text"
+                              value={voterSearchQuery}
+                              onChange={(e) => setVoterSearchQuery(e.target.value)}
+                              placeholder="氏名で検索"
+                              className="w-full rounded-sm border border-zinc-300 bg-white pl-8 pr-8 py-1.5 text-xs focus:border-slate-700 focus:outline-none"
+                            />
+                            {voterSearchQuery && (
                               <button
                                 type="button"
-                                onClick={resetVoterFilters}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-xs font-bold text-slate-700 cursor-pointer"
+                                onClick={() => setVoterSearchQuery('')}
+                                aria-label="検索をクリア"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 cursor-pointer"
                               >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                絞り込みをリセット
+                                <X className="h-3.5 w-3.5" />
                               </button>
                             )}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-                </div>
-              </section>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 一括操作バー */}
+                      <div className="border-t border-zinc-300 pt-3 flex items-center justify-between flex-wrap gap-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-zinc-700">
+                            表示中の {filteredUsers.length}名
+                            {hasActiveVoterFilter &&
+                              ` / 全${visibleUsers.length}名`}
+                            をまとめて変更:
+                          </span>
+                          <select
+                            aria-label="一括設定する区分"
+                            value={bulkSetting}
+                            onChange={(e) =>
+                              setBulkSetting(
+                                e.target.value as PermissionType | 'REMOVE',
+                              )
+                            }
+                            className="rounded-sm border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800"
+                          >
+                            <option value="COMMENT_ONLY">コメントのみ</option>
+                            <option value="SCORE_AND_COMMENT">採点＋コメント</option>
+                            <option value="REMOVE">不参加</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={filteredUsers.length === 0 || bulkProcessing}
+                          onClick={handleBulkVoters}
+                          className={`px-3.5 py-1.5 rounded-sm text-white text-xs font-bold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${bulkSetting === 'REMOVE'
+                              ? 'bg-rose-600 hover:bg-rose-700'
+                              : 'bg-slate-700 hover:bg-slate-800'
+                            }`}
+                        >
+                          {bulkProcessing
+                            ? '反映中...'
+                            : `表示中の ${filteredUsers.length}名 に適用`}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 個別確認・変更テーブル */}
+                    <div className="overflow-x-auto border border-zinc-300 rounded-sm bg-white">
+                      <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                          <tr className="bg-zinc-100 border-b border-zinc-300 font-bold text-zinc-700">
+                            <th className="px-3 py-2.5">氏名</th>
+                            <th className="px-3 py-2.5">回生</th>
+                            <th className="px-3 py-2.5">出演・非出演</th>
+                            <th className="px-3 py-2.5">現在の設定</th>
+                            <th className="px-3 py-2.5 text-right">個別変更</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredUsers.map((u) => {
+                            const entry = voterMap.get(u.id);
+                            const currentSetting: PermissionType | 'REMOVE' =
+                              entry ? entry.permissionType : 'REMOVE';
+                            const isUpdating = Boolean(updatingUserIds[u.id]);
+                            const grade = calculateGrade(u.enrollmentYear);
+                            const performingBands = performerBandsMap.get(u.id) ?? [];
+                            const isPerformer = performingBands.length > 0;
+                            return (
+                              <tr key={u.id} className="hover:bg-zinc-50/70">
+                                <td className="px-3 py-2.5 font-medium text-zinc-800">
+                                  {u.name}
+                                </td>
+                                <td className="px-3 py-2.5 text-zinc-600 whitespace-nowrap">
+                                  {grade}回生
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  {isPerformer ? (
+                                    <div className="space-y-0.5">
+                                      <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                                        出演
+                                        {performingBands.length > 1
+                                          ? ` (${performingBands.length}バンド)`
+                                          : ''}
+                                      </span>
+                                      <div
+                                        className="text-[11px] text-zinc-500 max-w-[180px] truncate"
+                                        title={performingBands.join(' / ')}
+                                      >
+                                        {performingBands.join(' / ')}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-semibold bg-zinc-100 text-zinc-600 border border-zinc-200">
+                                      非出演
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                  {entry ? (
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded-sm text-xs font-semibold border ${entry.permissionType === 'SCORE_AND_COMMENT'
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                                        }`}
+                                    >
+                                      {PERMISSION_LABELS[entry.permissionType]}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-semibold bg-zinc-100 text-zinc-500 border border-zinc-200">
+                                      不参加
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                  <div
+                                    role="group"
+                                    aria-label={`${u.name}の採点・コメント義務設定`}
+                                    className="inline-flex rounded-sm border border-zinc-300 overflow-hidden divide-x divide-zinc-300"
+                                  >
+                                    {(
+                                      [
+                                        {
+                                          value: 'SCORE_AND_COMMENT',
+                                          label: '採点＋コメント',
+                                          activeClass:
+                                            'bg-emerald-700 text-white font-bold',
+                                          idleClass:
+                                            'bg-white text-zinc-700 hover:bg-emerald-50 hover:text-emerald-800',
+                                        },
+                                        {
+                                          value: 'COMMENT_ONLY',
+                                          label: 'コメントのみ',
+                                          activeClass:
+                                            'bg-amber-600 text-white font-bold',
+                                          idleClass:
+                                            'bg-white text-zinc-700 hover:bg-amber-50 hover:text-amber-800',
+                                        },
+                                        {
+                                          value: 'REMOVE',
+                                          label: '不参加',
+                                          activeClass:
+                                            'bg-zinc-600 text-white font-bold',
+                                          idleClass:
+                                            'bg-white text-zinc-600 hover:bg-rose-50 hover:text-rose-700',
+                                        },
+                                      ] as const
+                                    ).map((opt) => {
+                                      const isActive = currentSetting === opt.value;
+                                      return (
+                                        <button
+                                          key={opt.value}
+                                          type="button"
+                                          aria-pressed={isActive}
+                                          disabled={isActive || isUpdating || bulkProcessing}
+                                          onClick={() =>
+                                            handleSingleVoterAssign(u, opt.value)
+                                          }
+                                          className={`px-2.5 py-1 text-[11px] font-semibold transition ${isActive
+                                              ? `${opt.activeClass} cursor-default`
+                                              : `${opt.idleClass} cursor-pointer`
+                                            } disabled:opacity-75`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {filteredUsers.length === 0 && (
+                            <tr>
+                              <td
+                                colSpan={5}
+                                className="px-3 py-8 text-center text-xs text-zinc-500 space-y-2"
+                              >
+                                <div>
+                                  {visibleUsers.length === 0
+                                    ? '表示対象の部員（1〜3回生）がいません'
+                                    : '条件に一致する部員がいません'}
+                                </div>
+                                {visibleUsers.length > 0 && hasActiveVoterFilter && (
+                                  <button
+                                    type="button"
+                                    onClick={resetVoterFilters}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-xs font-bold text-slate-700 cursor-pointer"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    絞り込みをリセット
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               {/* 3. バンド出演順設定 */}
               <section
@@ -1449,7 +1479,7 @@ export function AdminSetupPage({
                 className="scroll-mt-28 bg-zinc-50 border border-zinc-300 rounded-sm p-4 sm:p-5 space-y-3"
               >
                 <MobileSectionToggle
-                  step={3}
+                  step={isBandEntryOnly ? 2 : 3}
                   title="バンド出演順の設定"
                   icon={ArrowUpDown}
                   badge={`${auditionBands.length}組`}
@@ -1457,9 +1487,8 @@ export function AdminSetupPage({
                   onToggle={() => toggleSection('setup-band-order')}
                 />
                 <div
-                  className={`${
-                    openSections['setup-band-order'] ? 'block' : 'hidden'
-                  } lg:block space-y-3 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
+                  className={`${openSections['setup-band-order'] ? 'block' : 'hidden'
+                    } lg:block space-y-3 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
                 >
                   <div className="flex items-center justify-between flex-wrap gap-3">
                     <div>
@@ -1514,10 +1543,10 @@ export function AdminSetupPage({
 
                   {(selectedAudition?.status === 'ACTIVE' ||
                     selectedAudition?.status === 'CLOSED') && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-sm px-3.5 py-2.5 text-xs text-amber-900">
-                      現在「{getAuditionStatusLabel(selectedAudition.status)}」のオーディションです。出演順を変更すると、採点画面の表示順や同点時のタイブレーク順位に影響します。
-                    </div>
-                  )}
+                      <div className="bg-amber-50 border border-amber-200 rounded-sm px-3.5 py-2.5 text-xs text-amber-900">
+                        現在「{getAuditionStatusLabel(selectedAudition.status)}」のオーディションです。出演順を変更すると、採点画面の表示順や同点時のタイブレーク順位に影響します。
+                      </div>
+                    )}
 
                   {unassignedBands.length > 0 ? (
                     <div className="bg-amber-50 border border-amber-200 rounded-sm px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
@@ -1559,13 +1588,12 @@ export function AdminSetupPage({
                           >
                             <div className="flex items-center gap-2 shrink-0 sm:w-32">
                               <span
-                                className={`inline-flex items-center justify-center h-7 px-2.5 rounded-sm text-xs font-bold ${
-                                  !selectedBand
+                                className={`inline-flex items-center justify-center h-7 px-2.5 rounded-sm text-xs font-bold ${!selectedBand
                                     ? 'bg-amber-100 text-amber-900 border border-amber-300'
                                     : orderChanged
                                       ? 'bg-sky-100 text-sky-900 border border-sky-300'
                                       : 'bg-slate-700 text-white'
-                                }`}
+                                  }`}
                               >
                                 {slotOrder}バンド目
                               </span>
@@ -1629,8 +1657,8 @@ export function AdminSetupPage({
                                 {selectedBand
                                   ? selectedBand.members.length > 0
                                     ? selectedBand.members
-                                        .map((m) => m.name)
-                                        .join(' / ')
+                                      .map((m) => m.name)
+                                      .join(' / ')
                                     : 'メンバー未設定'
                                   : '未選択の枠です'}
                               </p>
@@ -1649,74 +1677,73 @@ export function AdminSetupPage({
                 className="scroll-mt-28 bg-zinc-50 border border-zinc-300 rounded-sm p-4 sm:p-5 space-y-3"
               >
                 <MobileSectionToggle
-                  step={4}
+                  step={isBandEntryOnly ? 3 : 4}
                   title="バンド一括登録"
                   icon={Upload}
                   isOpen={openSections['setup-bands']}
                   onToggle={() => toggleSection('setup-bands')}
                 />
                 <div
-                  className={`${
-                    openSections['setup-bands'] ? 'block' : 'hidden'
-                  } lg:block space-y-3 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
+                  className={`${openSections['setup-bands'] ? 'block' : 'hidden'
+                    } lg:block space-y-3 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
                 >
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="hidden lg:flex text-base font-bold text-zinc-800 items-center gap-2">
-                    <Upload className="h-5 w-5 text-slate-700" />
-                    参加バンド・出演順・メンバー 一括登録
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setBandsCsv(SAMPLE_BANDS_CSV)}
-                    className="text-xs font-semibold text-slate-700 hover:underline cursor-pointer"
-                  >
-                    サンプル形式を挿入
-                  </button>
-                </div>
-                <p className="text-xs text-zinc-500">
-                  書式:{' '}
-                  <code className="bg-zinc-100 px-1.5 py-0.5 rounded">
-                    出演順,バンド名,メンバー1 / メンバー2
-                  </code>
-                  （氏名またはメールアドレスで部員マスタと自動紐付け）
-                </p>
-                <textarea
-                  rows={5}
-                  value={bandsCsv}
-                  onChange={(e) => setBandsCsv(e.target.value)}
-                  placeholder={`1,The Rokko Distortion,六甲 健太 / 三宮 翔\n2,Portliner Echo,灘 花子`}
-                  className="w-full rounded-sm border border-zinc-300 px-3.5 py-2.5 text-sm font-mono"
-                />
-                <div className="flex items-center justify-between flex-wrap gap-3">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={replaceBands}
-                      onChange={(e) => setReplaceBands(e.target.checked)}
-                      className="h-4 w-4 rounded border-zinc-300 text-rose-600"
-                    />
-                    既存のバンド一覧をすべて置き換える（チェックしない場合は追記）
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleBulkBands}
-                    className="px-4 py-2 rounded-sm bg-slate-700 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
-                  >
-                    バンド一括登録を実行
-                  </button>
-                </div>
-
-                {bandUploadResult && bandUploadResult.warnings.length > 0 && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-sm p-3 text-xs text-amber-900 space-y-1">
-                    <p className="font-bold">メンバー紐付けの警告:</p>
-                    <ul className="list-disc pl-5">
-                      {bandUploadResult.warnings.map((w, idx) => (
-                        <li key={idx}>{w}</li>
-                      ))}
-                    </ul>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h2 className="hidden lg:flex text-base font-bold text-zinc-800 items-center gap-2">
+                      <Upload className="h-5 w-5 text-slate-700" />
+                      参加バンド・出演順・メンバー 一括登録
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setBandsCsv(SAMPLE_BANDS_CSV)}
+                      className="text-xs font-semibold text-slate-700 hover:underline cursor-pointer"
+                    >
+                      サンプル形式を挿入
+                    </button>
                   </div>
-                )}
+                  <p className="text-xs text-zinc-500">
+                    書式:{' '}
+                    <code className="bg-zinc-100 px-1.5 py-0.5 rounded">
+                      出演順,バンド名,メンバー1 / メンバー2
+                    </code>
+                    （氏名またはメールアドレスで部員マスタと自動紐付け）
+                  </p>
+                  <textarea
+                    rows={5}
+                    value={bandsCsv}
+                    onChange={(e) => setBandsCsv(e.target.value)}
+                    placeholder={`1,The Rokko Distortion,六甲 健太 / 三宮 翔\n2,Portliner Echo,灘 花子`}
+                    className="w-full rounded-sm border border-zinc-300 px-3.5 py-2.5 text-sm font-mono"
+                  />
+                  <div className="flex items-center justify-between flex-wrap gap-3">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={replaceBands}
+                        onChange={(e) => setReplaceBands(e.target.checked)}
+                        className="h-4 w-4 rounded border-zinc-300 text-rose-600"
+                      />
+                      既存のバンド一覧をすべて置き換える（チェックしない場合は追記）
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handleBulkBands}
+                      className="px-4 py-2 rounded-sm bg-slate-700 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+                    >
+                      バンド一括登録を実行
+                    </button>
+                  </div>
+
+                  {bandUploadResult && bandUploadResult.warnings.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-sm p-3 text-xs text-amber-900 space-y-1">
+                      <p className="font-bold">メンバー紐付けの警告:</p>
+                      <ul className="list-disc pl-5">
+                        {bandUploadResult.warnings.map((w, idx) => (
+                          <li key={idx}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -1726,7 +1753,7 @@ export function AdminSetupPage({
                 className="scroll-mt-28 bg-zinc-50 border border-zinc-300 rounded-sm p-4 sm:p-5 space-y-4"
               >
                 <MobileSectionToggle
-                  step={5}
+                  step={isBandEntryOnly ? 4 : 5}
                   title="詳細設定・削除"
                   icon={Sliders}
                   isOpen={openSections['setup-advanced']}
@@ -1737,10 +1764,44 @@ export function AdminSetupPage({
                   詳細設定・削除
                 </h2>
                 <div
-                  className={`${
-                    openSections['setup-advanced'] ? 'block' : 'hidden'
-                  } lg:block space-y-4 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
+                  className={`${openSections['setup-advanced'] ? 'block' : 'hidden'
+                    } lg:block space-y-4 pt-2 lg:pt-0 border-t border-zinc-200 lg:border-t-0`}
                 >
+                  {/* イベント種別表示（変更不可） */}
+                  <div className="bg-white border border-zinc-300 rounded-sm p-4 flex items-center justify-between flex-wrap gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-sm font-bold text-zinc-800">
+                        イベント種別
+                      </h3>
+                      <p className="text-xs text-zinc-500">
+                        ※イベント種別は作成後に変更できません。
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-sm text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">
+                      {isBandEntryOnly
+                        ? 'バンド募集のみ（部内ライブなど）'
+                        : 'オーディション（採点・集計あり）'}
+                    </span>
+                  </div>
+
+                  {/* バンド一覧 Excel 出力 */}
+                  <div className="bg-white border border-zinc-300 rounded-sm p-4 flex items-center justify-between flex-wrap gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-sm font-bold text-zinc-800">
+                        出演バンド一覧 Excel 出力
+                      </h3>
+                      <p className="text-xs text-zinc-500">
+                        出演順・バンド名・メンバー一覧を横並び形式でダウンロードします。
+                      </p>
+                    </div>
+                    <a
+                      href={`/api/auditions/${encodeURIComponent(selectedAudition.id)}/bands/export?format=xlsx`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-xs font-bold text-zinc-800 transition shrink-0"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Excel出力 (.xlsx)
+                    </a>
+                  </div>
                   {/* 詳細設定: 過去イベント表示 */}
                   {onToggleShowOldAuditions && (
                     <div className="bg-white border border-zinc-300 rounded-sm p-4 flex items-center justify-between flex-wrap gap-3">
@@ -1764,35 +1825,37 @@ export function AdminSetupPage({
                   )}
 
                   {/* 詳細設定: 点差補正定数 */}
-                  <div className="bg-white border border-zinc-300 rounded-sm p-4 flex items-center justify-between flex-wrap gap-3">
-                    <div className="space-y-0.5">
-                      <h3 className="text-sm font-bold text-zinc-800">
-                        詳細設定：点差補正定数（既定値 100）
-                      </h3>
-                      <p className="text-xs text-zinc-500">
-                        Min-Max正規化の換算満点です。通常は 100 固定を推奨し、過去Excelと比較する場合のみ 10 等に変更してください。
-                      </p>
+                  {!isBandEntryOnly && (
+                    <div className="bg-white border border-zinc-300 rounded-sm p-4 flex items-center justify-between flex-wrap gap-3">
+                      <div className="space-y-0.5">
+                        <h3 className="text-sm font-bold text-zinc-800">
+                          詳細設定：点差補正定数（既定値 100）
+                        </h3>
+                        <p className="text-xs text-zinc-500">
+                          Min-Max正規化の換算満点です。通常は 100 固定を推奨し、過去Excelと比較する場合のみ 10 等に変更してください。
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          step={1}
+                          value={standardDiffDraft}
+                          onChange={(e) => setStandardDiffDraft(e.target.value)}
+                          className="w-20 rounded-sm border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-right"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingStandardDiff}
+                          onClick={handleUpdateStandardDiff}
+                          className="px-3 py-1.5 rounded-sm bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {savingStandardDiff ? '保存中...' : '定数変更'}
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        step={1}
-                        value={standardDiffDraft}
-                        onChange={(e) => setStandardDiffDraft(e.target.value)}
-                        className="w-20 rounded-sm border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-right"
-                      />
-                      <button
-                        type="button"
-                        disabled={savingStandardDiff}
-                        onClick={handleUpdateStandardDiff}
-                        className="px-3 py-1.5 rounded-sm bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        {savingStandardDiff ? '保存中...' : '定数変更'}
-                      </button>
-                    </div>
-                  </div>
+                  )}
 
                   {/* 危険な操作: イベント削除 */}
                   <div className="bg-rose-50/50 border border-rose-200 rounded-sm p-4 flex items-center justify-between flex-wrap gap-3">
@@ -1857,6 +1920,63 @@ export function AdminSetupPage({
             </div>
 
             <form onSubmit={handleCreateAudition} className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-zinc-700">
+                  イベント種別 <span className="text-rose-500">*</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label
+                    className={`flex items-start gap-2 rounded-sm border p-2.5 cursor-pointer transition ${newEventType === 'AUDITION'
+                        ? 'border-slate-700 bg-slate-50'
+                        : 'border-zinc-300 bg-white hover:bg-zinc-50'
+                      }`}
+                  >
+                    <input
+                      type="radio"
+                      name="create-event-type"
+                      value="AUDITION"
+                      checked={newEventType === 'AUDITION'}
+                      onChange={() => setNewEventType('AUDITION')}
+                      className="mt-0.5"
+                    />
+                    <span className="space-y-0.5">
+                      <span className="block text-xs font-bold text-zinc-800">
+                        オーディション
+                      </span>
+                      <span className="block text-[11px] text-zinc-500">
+                        採点・集計あり
+                      </span>
+                    </span>
+                  </label>
+                  <label
+                    className={`flex items-start gap-2 rounded-sm border p-2.5 cursor-pointer transition ${newEventType === 'BAND_ENTRY_ONLY'
+                        ? 'border-slate-700 bg-slate-50'
+                        : 'border-zinc-300 bg-white hover:bg-zinc-50'
+                      }`}
+                  >
+                    <input
+                      type="radio"
+                      name="create-event-type"
+                      value="BAND_ENTRY_ONLY"
+                      checked={newEventType === 'BAND_ENTRY_ONLY'}
+                      onChange={() => setNewEventType('BAND_ENTRY_ONLY')}
+                      className="mt-0.5"
+                    />
+                    <span className="space-y-0.5">
+                      <span className="block text-xs font-bold text-zinc-800">
+                        バンド募集のみ
+                      </span>
+                      <span className="block text-[11px] text-zinc-500">
+                        ライブ・企画など
+                      </span>
+                    </span>
+                  </label>
+                </div>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  ※作成後にイベント種別を変更することはできません。
+                </p>
+              </div>
+
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-zinc-700">
                   イベント名 <span className="text-rose-500">*</span>
@@ -1920,27 +2040,29 @@ export function AdminSetupPage({
                 </p>
               </div>
 
-              <div className="space-y-1">
-                <label
-                  htmlFor="create-scoring-deadline"
-                  className="block text-xs font-bold text-zinc-700"
-                >
-                  採点締切{' '}
-                  <span className="text-[11px] font-normal text-zinc-500">
-                    （任意）
-                  </span>
-                </label>
-                <input
-                  id="create-scoring-deadline"
-                  type="datetime-local"
-                  value={newScoringDeadline}
-                  onChange={(e) => setNewScoringDeadline(e.target.value)}
-                  className="w-full rounded-sm border border-zinc-300 px-3 py-2 text-sm focus:border-slate-700 focus:outline-none"
-                />
-                <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  ※未入力のまま作成できます。採点受付中へ切り替える際にも確認・設定できます。
-                </p>
-              </div>
+              {!isBandEntryOnlyEvent(newEventType) && (
+                <div className="space-y-1">
+                  <label
+                    htmlFor="create-scoring-deadline"
+                    className="block text-xs font-bold text-zinc-700"
+                  >
+                    採点締切{' '}
+                    <span className="text-[11px] font-normal text-zinc-500">
+                      （任意）
+                    </span>
+                  </label>
+                  <input
+                    id="create-scoring-deadline"
+                    type="datetime-local"
+                    value={newScoringDeadline}
+                    onChange={(e) => setNewScoringDeadline(e.target.value)}
+                    className="w-full rounded-sm border border-zinc-300 px-3 py-2 text-sm focus:border-slate-700 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    ※未入力のまま作成できます。採点受付中へ切り替える際にも確認・設定できます。
+                  </p>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button

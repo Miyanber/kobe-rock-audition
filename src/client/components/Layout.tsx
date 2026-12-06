@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Award, ChevronDown, HelpCircle, LogOut, Shield } from 'lucide-react';
-import type { AuthUserDto } from '../types.ts';
-import { getPathForRoute, NAV_ITEMS, type AppRoute } from '../routes.ts';
+import type { AuditionDto, AuthUserDto } from '../types.ts';
+import {
+  getPathForRoute,
+  getVisibleNavItems,
+  type AppRoute,
+} from '../routes.ts';
 
 export type { AppRoute } from '../routes.ts';
 
@@ -9,6 +13,7 @@ interface LayoutProps {
   user: AuthUserDto;
   activeRoute: AppRoute;
   currentAuditionId: string | null;
+  currentAudition?: AuditionDto | null;
   onNavigate: (route: AppRoute) => void;
   onLogout: () => void;
   subHeader?: ReactNode;
@@ -19,6 +24,7 @@ export function Layout({
   user,
   activeRoute,
   currentAuditionId,
+  currentAudition,
   onNavigate,
   onLogout,
   subHeader,
@@ -28,7 +34,9 @@ export function Layout({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
 
-  const visibleNav = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const visibleNav = getVisibleNavItems(currentAudition).filter(
+    (item) => !item.adminOnly || isAdmin,
+  );
   const manualHref = getPathForRoute('manual', currentAuditionId);
   const isManualActive = activeRoute === 'manual';
 

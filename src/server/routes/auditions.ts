@@ -17,8 +17,10 @@ import {
 } from '../lib/audition-loader.ts';
 import {
   generateBandCommentsExport,
+  generateBandListExport,
   generateSummaryAndRawExport,
 } from '../lib/export.ts';
+import { isBandEntryOnlyEvent } from '../../shared/audition-status.ts';
 import {
   SubmitScoresSchema,
   UpsertBandSchema,
@@ -150,6 +152,12 @@ async function resolveActiveVoter(
   if (!audition) {
     return { error: 'オーディションが見つかりません。', status: 404 as const };
   }
+  if (isBandEntryOnlyEvent(audition.eventType)) {
+    return {
+      error: 'バンド募集のみのイベントでは採点機能を利用できません。',
+      status: 400 as const,
+    };
+  }
   if (audition.status !== 'ACTIVE') {
     return {
       error: '現在このオーディションは採点受付期間中ではありません。',
@@ -266,6 +274,12 @@ export const auditionRoutes = new Hono<AppEnv>()
     if (!audition) {
       return c.json({ error: 'オーディションが見つかりません。' }, 404);
     }
+    if (isBandEntryOnlyEvent(audition.eventType)) {
+      return c.json(
+        { error: 'バンド募集のみのイベントでは採点機能を利用できません。' },
+        400,
+      );
+    }
 
     const highlights = await loadAuditionHighlights(db);
 
@@ -295,6 +309,12 @@ export const auditionRoutes = new Hono<AppEnv>()
     const loaded = await loadAuditionAggregation(db, auditionId);
     if (!loaded) {
       return c.json({ error: 'オーディションが見つかりません。' }, 404);
+    }
+    if (isBandEntryOnlyEvent(loaded.audition.eventType)) {
+      return c.json(
+        { error: 'バンド募集のみのイベントでは集計結果を利用できません。' },
+        400,
+      );
     }
 
     if (loaded.audition.status !== 'CLOSED') {
@@ -383,6 +403,12 @@ export const auditionRoutes = new Hono<AppEnv>()
     if (!loaded) {
       return c.json({ error: 'オーディションが見つかりません。' }, 404);
     }
+    if (isBandEntryOnlyEvent(loaded.audition.eventType)) {
+      return c.json(
+        { error: 'バンド募集のみのイベントでは採点結果エクスポートを利用できません。' },
+        400,
+      );
+    }
 
     if (loaded.audition.status !== 'CLOSED') {
       return c.json(
@@ -460,6 +486,39 @@ export const auditionRoutes = new Hono<AppEnv>()
         user.role === 'ADMIN' ||
         (audition.status === 'DRAFT' &&
           !isDeadlineExpired(audition.entryDeadline)),
+    });
+  })
+  .get('/:id/bands/export', async (c) => {
+    const db = c.get('db');
+    const auditionId = c.req.param('id');
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'xlsx';
+
+    const [audition] = await db
+      .select()
+      .from(auditions)
+      .where(eq(auditions.id, auditionId))
+      .limit(1);
+
+    if (!audition) {
+      return c.json({ error: 'イベントが見つかりません。' }, 404);
+    }
+
+    const bandsWithMembers = await loadBandsWithMembers(db, auditionId);
+    const exported = generateBandListExport(
+      audition.title,
+      audition.eventDate,
+      bandsWithMembers,
+      format,
+    );
+
+    const encodedFilename = encodeURIComponent(exported.filename);
+    return new Response(Buffer.from(exported.data), {
+      status: 200,
+      headers: {
+        'Content-Type': exported.contentType,
+        'Content-Disposition': `attachment; filename="bands.${format}"; filename*=UTF-8''${encodedFilename}`,
+        'Cache-Control': 'no-store',
+      },
     });
   })
   .post('/:id/bands', zValidator('json', UpsertBandSchema), async (c) => {

@@ -2,8 +2,10 @@ import type { ReactNode } from 'react';
 import { ArrowRight, Music, Radio } from 'lucide-react';
 import { ToggleSwitch } from './ToggleSwitch.tsx';
 import {
-  AUDITION_STATUS_META,
   getAuditionStatusLabel,
+  getAuditionStatusMeta,
+  isBandEntryOnlyEvent,
+  type EventType,
 } from '../../shared/audition-status.ts';
 import { getAcademicYearFromDateString } from '../../shared/grade.ts';
 import { sortAuditionsDesc, type AuditionScopedRoute } from '../routes.ts';
@@ -25,8 +27,14 @@ interface AdminAuditionHeaderProps {
   onToggleShowOldAuditions?: (show: boolean) => void;
 }
 
-export function StatusBadge({ status }: { status: AuditionDto['status'] }) {
-  const meta = AUDITION_STATUS_META[status];
+export function StatusBadge({
+  status,
+  eventType = 'AUDITION',
+}: {
+  status: AuditionDto['status'];
+  eventType?: EventType;
+}) {
+  const meta = getAuditionStatusMeta(status, eventType);
   return (
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-semibold border ${meta.badgeClassName}`}
@@ -85,7 +93,17 @@ export function AdminAuditionHeader({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 表示中のイベント
               </span>
-              {selected && <StatusBadge status={selected.status} />}
+              {selected && (
+                <StatusBadge
+                  status={selected.status}
+                  eventType={selected.eventType}
+                />
+              )}
+              {selected && isBandEntryOnlyEvent(selected.eventType) && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-300">
+                  募集のみ
+                </span>
+              )}
             </div>
             {selected && (
               <p className="text-sm sm:text-base font-bold text-zinc-800 truncate">
@@ -103,8 +121,9 @@ export function AdminAuditionHeader({
             >
               {sorted.map((aud) => (
                 <option key={aud.id} value={aud.id}>
-                  [{getAcademicYearFromDateString(aud.eventDate)}] {aud.title} -{' '}
-                  {getAuditionStatusLabel(aud.status)}
+                  [{getAcademicYearFromDateString(aud.eventDate)}] {aud.title}
+                  {isBandEntryOnlyEvent(aud.eventType) ? ' [募集のみ]' : ''} -{' '}
+                  {getAuditionStatusLabel(aud.status, aud.eventType)}
                 </option>
               ))}
             </select>

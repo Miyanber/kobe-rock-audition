@@ -27,6 +27,7 @@ import { AdminSetupPage } from './pages/AdminSetupPage.tsx';
 import { AdminUsersPage } from './pages/AdminUsersPage.tsx';
 import { ManualPage } from './pages/ManualPage.tsx';
 import { VoterResultsPage } from './pages/VoterResultsPage.tsx';
+import { isBandEntryOnlyEvent } from '../shared/audition-status.ts';
 import type { AuditionDto, AuthMeResponse, AuthUserDto } from './types.ts';
 
 const SHOW_OLD_AUDITIONS_STORAGE_KEY = 'kra_show_old_auditions_v1';
@@ -300,6 +301,15 @@ export function App() {
 
     if (locationState.needsRedirect && currentAudition) {
       navigateTo(activeRoute, currentAudition.id, { replace: true });
+      return;
+    }
+
+    if (
+      currentAudition &&
+      isBandEntryOnlyEvent(currentAudition.eventType) &&
+      (activeRoute === 'scoring' || activeRoute === 'results')
+    ) {
+      navigateTo('wiki', currentAudition.id, { replace: true });
       return;
     }
 
@@ -672,6 +682,7 @@ export function App() {
       user={authInfo.user}
       activeRoute={activeRoute}
       currentAuditionId={currentNavAuditionId}
+      currentAudition={currentAudition ?? returnAudition}
       onNavigate={navigateByRoute}
       onLogout={handleLogout}
       subHeader={subHeader}

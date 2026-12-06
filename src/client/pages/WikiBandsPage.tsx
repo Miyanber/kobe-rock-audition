@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Download,
   Edit3,
   Lock,
   Plus,
@@ -18,6 +19,7 @@ import type {
   SelectableUserDto,
 } from '../types.ts';
 import { StatusBadge } from '../components/AdminAuditionHeader.tsx';
+import { isBandEntryOnlyEvent } from '../../shared/audition-status.ts';
 import {
   formatDeadlineDisplay,
   formatRemainingDeadline,
@@ -237,21 +239,38 @@ export function WikiBandsPage({ user, auditionId }: WikiBandsPageProps) {
             </p>
           </div>
 
-          {canEditWiki && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-slate-700 hover:bg-slate-800 text-white text-sm font-bold transition cursor-pointer shrink-0 self-start sm:self-auto"
+          <div className="flex items-center gap-2 flex-wrap shrink-0 self-start sm:self-auto">
+            <a
+              href={`/api/auditions/${encodeURIComponent(audition.id)}/bands/export?format=xlsx`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-sm border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 text-sm font-semibold transition"
             >
-              <Plus className="h-4 w-4" />
-              バンドを登録
-            </button>
-          )}
+              <Download className="h-4 w-4" />
+              Excel出力
+            </a>
+            {canEditWiki && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-slate-700 hover:bg-slate-800 text-white text-sm font-bold transition cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                バンドを登録
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-300 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <StatusBadge status={audition.status} />
+            <StatusBadge
+              status={audition.status}
+              eventType={audition.eventType}
+            />
+            {isBandEntryOnlyEvent(audition.eventType) && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-300">
+                募集のみ
+              </span>
+            )}
             <span className="text-xs text-zinc-500">
               登録バンド数: <strong className="text-zinc-800">{bands.length}</strong> 組
             </span>

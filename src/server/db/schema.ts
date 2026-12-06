@@ -6,7 +6,10 @@ import {
   uniqueIndex,
   index,
 } from 'drizzle-orm/sqlite-core';
-import { AUDITION_STATUS_VALUES } from '../../shared/audition-status.ts';
+import {
+  AUDITION_STATUS_VALUES,
+  EVENT_TYPE_VALUES,
+} from '../../shared/audition-status.ts';
 
 export const users = sqliteTable(
   'users',
@@ -40,6 +43,9 @@ export const auditions = sqliteTable(
     status: text('status', { enum: AUDITION_STATUS_VALUES })
       .notNull()
       .default('DRAFT'),
+    eventType: text('event_type', { enum: EVENT_TYPE_VALUES })
+      .notNull()
+      .default('AUDITION'),
     isPenaltyEnabled: integer('is_penalty_enabled', { mode: 'boolean' })
       .notNull()
       .default(false),

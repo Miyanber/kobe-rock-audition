@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
   AUDITION_STATUS_VALUES,
+  EVENT_TYPE_VALUES,
   type AuditionStatus,
+  type EventType,
 } from '../audition-status.ts';
 
 export const RoleSchema = z.enum(['ADMIN', 'VOTER']);
@@ -9,6 +11,9 @@ export type Role = z.infer<typeof RoleSchema>;
 
 export const AuditionStatusSchema = z.enum(AUDITION_STATUS_VALUES);
 export type { AuditionStatus };
+
+export const EventTypeSchema = z.enum(EVENT_TYPE_VALUES);
+export type { EventType };
 
 export const AggregationMethodSchema = z.enum([
   'DIFF_CORRECTION',
@@ -22,6 +27,7 @@ export type PermissionType = z.infer<typeof PermissionTypeSchema>;
 
 export const CreateAuditionSchema = z.object({
   title: z.string().trim().min(1, 'イベント名を入力してください').max(100),
+  eventType: EventTypeSchema.optional().default('AUDITION'),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '開催日はYYYY-MM-DD形式で入力してください'),
   entryDeadline: z.string().trim().min(1, 'バンド募集締切を入力してください'),
   scoringDeadline: z.string().trim().nullable().optional(),

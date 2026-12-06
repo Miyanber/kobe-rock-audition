@@ -32,6 +32,7 @@ function createTablesIfNotExists(sqlite: Database.Database): void {
       entry_deadline TEXT NOT NULL DEFAULT '',
       scoring_deadline TEXT,
       status TEXT NOT NULL DEFAULT 'DRAFT',
+      event_type TEXT NOT NULL DEFAULT 'AUDITION',
       is_penalty_enabled INTEGER NOT NULL DEFAULT 0,
       aggregation_method TEXT NOT NULL DEFAULT 'DIFF_CORRECTION',
       standard_diff REAL NOT NULL DEFAULT 100.0,
@@ -121,6 +122,11 @@ function createTablesIfNotExists(sqlite: Database.Database): void {
   }
   if (!auditionCols.some((col) => col.name === 'scoring_deadline')) {
     sqlite.exec(`ALTER TABLE auditions ADD COLUMN scoring_deadline TEXT;`);
+  }
+  if (!auditionCols.some((col) => col.name === 'event_type')) {
+    sqlite.exec(
+      `ALTER TABLE auditions ADD COLUMN event_type TEXT NOT NULL DEFAULT 'AUDITION';`,
+    );
   }
 }
 

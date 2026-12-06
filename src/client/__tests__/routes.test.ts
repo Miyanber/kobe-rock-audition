@@ -5,6 +5,7 @@ import {
   filterVisibleAuditions,
   getDefaultRouteForAudition,
   getPathForRoute,
+  getVisibleNavItems,
   isAdminOnlyRoute,
   isAuditionOlderThanSixMonths,
   isAuditionScopedRoute,
@@ -22,6 +23,7 @@ function makeAudition(
     deadline: null,
     entryDeadline: '2026-12-01T23:59',
     scoringDeadline: null,
+    eventType: 'AUDITION',
     isPenaltyEnabled: false,
     aggregationMethod: 'DIFF_CORRECTION',
     standardDiff: 10,
@@ -185,5 +187,41 @@ describe('クライアントルート定義', () => {
     expect(
       filterVisibleAuditions([recentEvent, oldEvent], true, now).map((a) => a.id),
     ).toEqual(['recent-event', 'old-event']);
+  });
+
+  it('BAND_ENTRY_ONLYイベントでは初期ルートがwikiになり採点・集計タブが非表示になる', () => {
+    const bandOnlyDraft = makeAudition({
+      id: 'live-draft',
+      status: 'DRAFT',
+      eventType: 'BAND_ENTRY_ONLY',
+      eventDate: '2026-11-10',
+    });
+    const bandOnlyClosed = makeAudition({
+      id: 'live-closed',
+      status: 'CLOSED',
+      eventType: 'BAND_ENTRY_ONLY',
+      eventDate: '2026-11-10',
+    });
+
+    expect(getDefaultRouteForAudition(bandOnlyDraft)).toBe('wiki');
+    expect(getDefaultRouteForAudition(bandOnlyClosed)).toBe('wiki');
+
+    const visibleIds = getVisibleNavItems(bandOnlyDraft).map((item) => item.id);
+    expect(visibleIds).not.toContain('scoring');
+    expect(visibleIds).not.toContain('results');
+    expect(visibleIds).toContain('wiki');
+    expect(visibleIds).toContain('admin-setup');
+    expect(visibleIds).toContain('admin-users');
+
+    const normalIds = getVisibleNavItems(
+      makeAudition({
+        id: 'aud-1',
+        status: 'ACTIVE',
+        eventType: 'AUDITION',
+        eventDate: '2026-11-10',
+      }),
+    ).map((item) => item.id);
+    expect(normalIds).toContain('scoring');
+    expect(normalIds).toContain('results');
   });
 });

@@ -6,6 +6,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getAcademicYearFromDateString } from '../shared/grade.ts';
+import { isBandEntryOnlyEvent } from '../shared/audition-status.ts';
 import type { AuditionDto } from './types.ts';
 
 export type AppRoute =
@@ -294,8 +295,11 @@ export function pickDefaultAudition(
 }
 
 export function getDefaultRouteForAudition(
-  audition: Pick<AuditionDto, 'status'>,
+  audition: Pick<AuditionDto, 'status'> & Partial<Pick<AuditionDto, 'eventType'>>,
 ): AuditionScopedRoute {
+  if (isBandEntryOnlyEvent(audition.eventType)) {
+    return 'wiki';
+  }
   switch (audition.status) {
     case 'ACTIVE':
       return 'scoring';
@@ -305,6 +309,17 @@ export function getDefaultRouteForAudition(
     case 'CLOSED':
       return 'results';
   }
+}
+
+export function getVisibleNavItems(
+  audition?: Pick<AuditionDto, 'eventType'> | null,
+): NavItemConfig[] {
+  if (audition && isBandEntryOnlyEvent(audition.eventType)) {
+    return NAV_ITEMS.filter(
+      (item) => item.id !== 'scoring' && item.id !== 'results',
+    );
+  }
+  return NAV_ITEMS;
 }
 
 export function buildDocumentTitle(

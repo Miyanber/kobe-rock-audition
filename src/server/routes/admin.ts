@@ -27,6 +27,7 @@ import {
   generateBandCommentsExport,
   generateSummaryAndRawExport,
 } from '../lib/export.ts';
+import { isBandEntryOnlyEvent } from '../../shared/audition-status.ts';
 import {
   BulkBandsSchema,
   BulkUsersSchema,
@@ -88,7 +89,9 @@ export const adminRoutes = new Hono<AppEnv>()
     if (parseJstDeadlineMs(body.entryDeadline) === null) {
       return c.json({ error: 'バンド募集締切の日時形式が不正です。' }, 400);
     }
+    const isBandEntryOnly = isBandEntryOnlyEvent(body.eventType);
     if (
+      !isBandEntryOnly &&
       body.scoringDeadline &&
       parseJstDeadlineMs(body.scoringDeadline) === null
     ) {
@@ -96,18 +99,21 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     const now = Date.now();
     const id = await generateUniqueAuditionId(db);
-    const normalizedScoringDeadline = body.scoringDeadline?.trim() || null;
+    const normalizedScoringDeadline = isBandEntryOnly
+      ? null
+      : body.scoringDeadline?.trim() || null;
 
     await db.insert(auditions).values({
       id,
       title: body.title,
+      eventType: body.eventType,
       eventDate: body.eventDate,
       entryDeadline: body.entryDeadline,
       scoringDeadline: normalizedScoringDeadline,
       deadline:
         normalizedScoringDeadline ?? body.entryDeadline ?? body.deadline ?? null,
       status: 'DRAFT',
-      isPenaltyEnabled: body.isPenaltyEnabled,
+      isPenaltyEnabled: isBandEntryOnly ? false : body.isPenaltyEnabled,
       aggregationMethod: body.aggregationMethod,
       standardDiff: body.standardDiff,
       createdAt: now,
@@ -218,6 +224,15 @@ export const adminRoutes = new Hono<AppEnv>()
 
       const now = Date.now();
       if (status === 'ACTIVE') {
+        if (isBandEntryOnlyEvent(existing.eventType)) {
+          return c.json(
+            {
+              error:
+                'バンド募集のみのイベントでは「採点受付中」へ切り替えできません。',
+            },
+            400,
+          );
+        }
         const nextScoringDeadline = scoringDeadline?.trim() ?? '';
         if (
           !nextScoringDeadline ||
@@ -503,6 +518,12 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!audition) {
       return c.json({ error: 'オーディションが見つかりません。' }, 404);
     }
+    if (isBandEntryOnlyEvent(audition.eventType)) {
+      return c.json(
+        { error: 'バンド募集のみのイベントでは採点対象者管理を利用できません。' },
+        400,
+      );
+    }
 
     const bandsWithMembers = await loadBandsWithMembers(db, auditionId);
     const totalBands = bandsWithMembers.length;
@@ -613,6 +634,12 @@ export const adminRoutes = new Hono<AppEnv>()
       if (!audition) {
         return c.json({ error: 'オーディションが見つかりません。' }, 404);
       }
+      if (isBandEntryOnlyEvent(audition.eventType)) {
+        return c.json(
+          { error: 'バンド募集のみのイベントでは採点対象者設定を利用できません。' },
+          400,
+        );
+      }
 
       let targetUserIds: string[] = [];
 
@@ -697,6 +724,12 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!loaded) {
       return c.json({ error: 'オーディションが見つかりません。' }, 404);
     }
+    if (isBandEntryOnlyEvent(loaded.audition.eventType)) {
+      return c.json(
+        { error: 'バンド募集のみのイベントでは集計結果を利用できません。' },
+        400,
+      );
+    }
 
     return c.json({
       audition: loaded.audition,
@@ -715,6 +748,12 @@ export const adminRoutes = new Hono<AppEnv>()
     const loaded = await loadAuditionAggregation(db, auditionId);
     if (!loaded) {
       return c.json({ error: 'オーディションが見つかりません。' }, 404);
+    }
+    if (isBandEntryOnlyEvent(loaded.audition.eventType)) {
+      return c.json(
+        { error: 'バンド募集のみのイベントでは採点結果エクスポートを利用できません。' },
+        400,
+      );
     }
 
     const exported =

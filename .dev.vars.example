@@ -9,3 +9,7 @@ SESSION_SECRET=change-this-to-a-long-random-secret-key-at-least-32-chars
 ALLOW_UNREGISTERED_DOMAIN_USERS=true
 ENABLE_DEV_LOGIN=true
 STUDENT_ID_HASH_SECRET=change-this-to-a-long-random-secret-key-at-least-32-chars
+
+# 外部スマホ等から Tunnel（cloudflared / ngrok / VS Code Port Forwarding 等）経由でアクセスする場合の設定
+# VITE_HOST=true
+# VITE_ALLOWED_HOSTS=.trycloudflare.com,.ngrok-free.app,.ngrok.io,.loca.lt,.devtunnels.ms

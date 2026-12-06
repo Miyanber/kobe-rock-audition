@@ -1,3 +1,11 @@
+export const EVENT_TYPE_VALUES = ['AUDITION', 'BAND_ENTRY_ONLY'] as const;
+
+export type EventType = (typeof EVENT_TYPE_VALUES)[number];
+
+export function isBandEntryOnlyEvent(eventType?: EventType | null): boolean {
+  return eventType === 'BAND_ENTRY_ONLY';
+}
+
 export const AUDITION_STATUS_VALUES = [
   'DRAFT',
   'ENTRY_CLOSED',
@@ -46,9 +54,53 @@ export const AUDITION_STATUS_META: Record<AuditionStatus, AuditionStatusMeta> = 
   },
 };
 
+const BAND_ENTRY_ONLY_CLOSED_META: AuditionStatusMeta = {
+  status: 'CLOSED',
+  step: 3,
+  label: '募集終了・確定',
+  shortDescription: 'イベント・バンド募集を終了します',
+  badgeClassName: 'bg-zinc-200 text-zinc-700 border-zinc-300',
+};
+
+const BAND_ENTRY_ONLY_DRAFT_META: AuditionStatusMeta = {
+  ...AUDITION_STATUS_META.DRAFT,
+  shortDescription: '部員誰でもバンド登録・編集ができます',
+};
+
+export function getAuditionStatusMeta(
+  status: AuditionStatus,
+  eventType: EventType = 'AUDITION',
+): AuditionStatusMeta {
+  if (isBandEntryOnlyEvent(eventType)) {
+    if (status === 'CLOSED') {
+      return BAND_ENTRY_ONLY_CLOSED_META;
+    }
+    if (status === 'DRAFT') {
+      return BAND_ENTRY_ONLY_DRAFT_META;
+    }
+  }
+  return AUDITION_STATUS_META[status];
+}
+
+export function getAuditionStatusList(
+  eventType: EventType = 'AUDITION',
+): AuditionStatusMeta[] {
+  if (isBandEntryOnlyEvent(eventType)) {
+    return (['DRAFT', 'ENTRY_CLOSED', 'CLOSED'] as const).map((status) =>
+      getAuditionStatusMeta(status, eventType),
+    );
+  }
+  return AUDITION_STATUS_VALUES.map((status) =>
+    getAuditionStatusMeta(status, eventType),
+  );
+}
+
 export const AUDITION_STATUS_LIST: AuditionStatusMeta[] =
   AUDITION_STATUS_VALUES.map((status) => AUDITION_STATUS_META[status]);
 
-export function getAuditionStatusLabel(status: AuditionStatus): string {
-  return AUDITION_STATUS_META[status].label;
+export function getAuditionStatusLabel(
+  status: AuditionStatus,
+  eventType: EventType = 'AUDITION',
+): string {
+  return getAuditionStatusMeta(status, eventType).label;
 }

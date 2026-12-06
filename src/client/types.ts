@@ -1,6 +1,7 @@
 import type {
   AggregationMethod,
   AuditionStatus,
+  EventType,
   PermissionType,
   Role,
 } from '../shared/schema/index.ts';
@@ -30,6 +31,7 @@ export interface AuditionDto {
   entryDeadline: string;
   scoringDeadline: string | null;
   status: AuditionStatus;
+  eventType: EventType;
   isPenaltyEnabled: boolean;
   aggregationMethod: AggregationMethod;
   standardDiff: number;
